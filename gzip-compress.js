@@ -1,14 +1,10 @@
-import * as fs from "fs";
-import * as util from "util";
+import {readFile, writeFile} from "node:fs/promises";
 import zopfli from "@gfx/zopfli";
 
 
-const readFile = util.promisify(fs.readFile);
-const writeFile = util.promisify(fs.writeFile);
 
 
 async function zopfliCompressFile(file, options) {
-    const stat = fs.statSync(file);
     const content = await readFile(file);
 
     let compressed1 = null;
@@ -43,7 +39,7 @@ async function zopfliCompressFile(file, options) {
         });
     }
 
-    if (compressed1 !== null && compressed1.length < stat.size) {
+    if (compressed1 !== null && compressed1.length < content.length) {
         if (compressed2 !== null && compressed2.length < compressed1.length) {
             await writeFile(file + '.gz', compressed2);
             return compressed2.length;
@@ -51,12 +47,12 @@ async function zopfliCompressFile(file, options) {
             await writeFile(file + '.gz', compressed1);
             return compressed1.length;
         }
-    } else if (compressed2 !== null && compressed2.length < stat.size) {
+    } else if (compressed2 !== null && compressed2.length < content.length) {
         await writeFile(file + '.gz', compressed2);
         return compressed2.length;
     }
 
-    return stat.size;
+    return content.length;
 }
 
 async function zopfliPromisify(content, options) {

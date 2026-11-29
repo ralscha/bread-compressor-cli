@@ -27,7 +27,8 @@ function printHelp() {
 Options:
   -V, --version                         Print the current version
   -h, --help                            Show this help message
-  -s, --stats                           Show statistics
+  -s, --stats                           Show statistics including bytes saved per format
+      --list                            List matching input files without compressing them
   -a, --algorithm <items>               Comma separated list of algorithms: brotli,gzip,zstd
   -n, --no-default-ignores              Do not add default glob ignores
   -l, --limit <value>                   Number of concurrent tasks, defaults to CPU cores
@@ -47,7 +48,7 @@ function exitAfterOutput(output, code = 0) {
 
 function parseIntegerOption(name, value) {
     const parsed = Number(value);
-    if (!Number.isInteger(parsed)) {
+    if (value.trim() === '' || !Number.isSafeInteger(parsed)) {
         throw new Error(`Invalid value for ${name}: ${value}`);
     }
     return parsed;
@@ -102,6 +103,11 @@ function parseArgs() {
 
         if (token === '-V' || token === '--version') {
             exitAfterOutput(VERSION);
+        }
+
+        if (token === '--list') {
+            options.list = true;
+            continue;
         }
 
         if (token === '-s' || token === '--stats') {
@@ -183,6 +189,9 @@ function parseArgs() {
     }
 
     if (options.algorithm != null) {
+        if (options.algorithm.length === 0) {
+            throw new Error('Select at least one compression algorithm');
+        }
         const invalidAlgorithms = options.algorithm.filter(item => !VALID_ALGORITHMS.includes(item));
         if (invalidAlgorithms.length > 0) {
             throw new Error(`Invalid algorithm: ${invalidAlgorithms.join(', ')}. Expected one or more of: ${VALID_ALGORITHMS.join(', ')}`);
@@ -421,6 +430,16 @@ function runCompressionWorker(scriptName, name, options) {
     });
 }
 
+export function listInputs() {
+    const {args, options} = parseArgs();
+    if (!options.list) return false;
+    if (args.length === 0) throw new Error('Provide at least one input path or pattern');
+    for (const file of expandPaths(addDefaultIgnores(args, options)).sort()) {
+        console.log(file);
+    }
+    return true;
+}
+
 export async function compress(algorithm) {
     const {args, options} = parseArgs();
     if (args.length === 0) {
@@ -440,7 +459,7 @@ export async function compress(algorithm) {
 
     const paths = expandPaths(globs);
     const start = Date.now();
-    const limit = createLimiter(options.limit ? options.limit : os.cpus().length);
+    const limit = createLimiter(options.limit ?? os.availableParallelism?.() ?? os.cpus().length);
 
     let results;
     if (algorithm === 'brotli') {
@@ -470,16 +489,17 @@ export async function compress(algorithm) {
     if (options.stats && results && results.length > 0) {
         const elapsedTime = (Date.now() - start) / 1000;
         const uncompressedSize = paths
-            .map(fs.statSync)
+            .map(name => fs.statSync(name))
             .map(stat => stat.size)
             .reduce((prev, current) => prev + current);
         const compressedSize = results.reduce((prev, current) => prev + current);
-        const ratio = (compressedSize * 100 / uncompressedSize).toFixed(2);
+        const ratio = uncompressedSize === 0 ? '0.00' : (compressedSize * 100 / uncompressedSize).toFixed(2);
 
         console.log(styleText(algorithm, 'bold', 'blue'));
         console.log(`Number of Files  : ${styleText(paths.length, 'bold')}`);
         console.log(`Uncompressed     : ${styleText(uncompressedSize.toLocaleString(), 'red', 'bold')} Bytes`);
         console.log(`Compressed       : ${styleText(compressedSize.toLocaleString(), 'green', 'bold')} Bytes`);
+        console.log(`Bytes saved      : ${(uncompressedSize - compressedSize).toLocaleString()}`);
         console.log(`Compression Ratio: ${styleText(`${ratio}%`, 'green', 'bold')}`);
         console.log(`Compression Time : ${styleText(elapsedTime, 'bold')} s`);
         console.log();

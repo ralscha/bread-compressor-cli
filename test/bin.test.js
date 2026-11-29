@@ -30,6 +30,17 @@ async function createCompressibleFixture() {
     return {filePath, tempDirectory};
 }
 
+test('list previews inputs once and statistics report actual savings', async () => {
+    const {filePath, tempDirectory} = await createCompressibleFixture();
+    await writeFile(resolve(tempDirectory, 'ignored.png'), 'ignored');
+    const listing = await runCli(['--list', tempDirectory]);
+    assert.equal(resolve(listing.stdout.trim()), filePath);
+    await assert.rejects(stat(filePath + '.br'), {code: 'ENOENT'});
+    const {stdout} = await runCli(['--stats', '-a', 'brotli', filePath]);
+    const saved = (await stat(filePath)).size - (await stat(filePath + '.br')).size;
+    assert.ok(stdout.includes('Bytes saved      : ' + saved.toLocaleString()));
+});
+
 async function createFakeZopfliGoBinary() {
     const tempDirectory = await mkdtemp(resolve(tmpdir(), 'bread-compressor-cli-zopfli-go-'));
     const scriptPath = resolve(tempDirectory, 'fake-zopfli-go.js');

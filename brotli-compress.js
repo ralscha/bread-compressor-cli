@@ -1,12 +1,8 @@
-import * as fs from "fs";
-import * as util from "util";
+import {readFile, writeFile} from "node:fs/promises";
 import * as zlib from "zlib";
 
-const readFile = util.promisify(fs.readFile);
-const writeFile = util.promisify(fs.writeFile);
 
 async function brotliCompressFile(file, options) {
-    const stat = fs.statSync(file);
     const content = await readFile(file);
 
     let brotliMode;
@@ -21,17 +17,17 @@ async function brotliCompressFile(file, options) {
         params: {
             [zlib.constants.BROTLI_PARAM_MODE]: brotliMode,
             [zlib.constants.BROTLI_PARAM_QUALITY]: options.quality,
-            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: stat.size,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: content.length,
             [zlib.constants.BROTLI_PARAM_LGWIN]: options.lgwin
         }
     };
 
     const compressedContent = zlib.brotliCompressSync(content, options);
-    if (compressedContent !== null && compressedContent.length < stat.size) {
+    if (compressedContent !== null && compressedContent.length < content.length) {
         await writeFile(file + '.br', compressedContent);
         return compressedContent.length;
     }
-    return stat.size;
+    return content.length;
 }
 
 process.on('message', async (message) => {
